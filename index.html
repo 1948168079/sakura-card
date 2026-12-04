@@ -235,6 +235,8 @@ h1{font-family:var(--serif);font-weight:600;font-size:clamp(24px,4.4vw,38px);let
 .dm .tip{margin:14px 0 0;padding-top:10px;border-top:1px dashed rgba(255,214,200,.2);font-size:13px;color:#ffe9c8}
 #summary{scroll-margin-top:70px}
 .dm{scroll-margin-top:70px}
+.single-source{display:block;margin-top:16px;line-height:1.7}
+.single-source a{color:var(--gold-2)}
 #summary .st{display:inline-block;margin:6px 8px 0 0;font-size:15px}
 .fanwrap,.fan{display:none}
 .fanhint{text-align:center;font-size:11.5px;color:var(--mute);letter-spacing:.12em;margin-top:10px;line-height:1.8}
@@ -991,51 +993,6 @@ function buildDomains(drawn){
   const items = drawn.filter(o => o && o.card);
   if(!items.length) return '<p class="lead">牌阵还没满，先把牌抽齐。</p>';
 
-  // 只有一张牌时：三个维度从这张牌的三个侧面读，避免三格长得一样
-  if(items.length === 1){
-    const o = items[0], c = o.card;
-    const facet = {
-      career: `落到做法上是：${clean(c.advice)}`,
-      love: `放到关系里是：${clean(c.reading)}`,
-      life: `落到今天的小事：${c.lucky.action}，顺手带上${c.lucky.item}`
-    };
-    const act = {
-      career: `抓「${kw(c)}」这一层，${clean(c.advice)}`,
-      love: `先照「${kw(c)}」这一面看对方，别急着定性`,
-      life: `${c.lucky.action}，${c.lucky.item}今天可以带着`
-    };
-    return DM.doms.map(dm=>{
-      const rel = dayRelation(F.el, c.element);
-      const mv = DM.move[dm.key];
-      const dirTxt = DM.dir[dm.key][rel.k];
-      const beh = DM.behavior[dm.key][rel.k];
-      return `<section class="dm">
-        <h3><span class="di">${dm.icon}</span>${dm.name}<em>${dm.en}</em></h3>
-        <p class="lead">今天只抽到一张「${c.name_cn}」，它落在「${o.pos.label}」位。同一个牌面，换个领域看意思不一样。</p>
-        <p class="dayrel ${rel.k}">${rel.txt}</p>
-        <ul class="dlist">
-          <li>
-            <div class="dh"><b>${c.name_cn}</b><em>${c.name_en}</em><span class="chip">${c.element}</span><span class="chip">${o.pos.label}</span></div>
-            <p><i>${c.symbol}</i>${clean(c.reading)}</p>
-            <p class="adv"><b>建议</b>${clean(c.advice)}。</p>
-          </li>
-        </ul>
-        <div class="advbox">
-          <div class="advh">综合建议</div>
-          <p class="advp"><b>在${dm.name}上</b>${DM.frame[dm.key][c.element]}${(facet[dm.key] || clean(c.advice))}。</p>
-          <div class="dirtag"><span>方向</span>${dirTxt}</div>
-          <div class="beh"><span>行为</span>${beh}</div>
-          <p class="advp"><b>时机</b>今天${F.el}气${rel.k === 'same' ? '跟这张牌同路' : rel.k === 'opp' ? '跟这张牌拧着' : '和这张牌各走一边'}：${F.jj.yi}这类事效率最高，${F.jj.ji}先放一放。</p>
-          <ul class="advl">
-            <li><b>先做</b>${act[dm.key] || clean(c.advice)}</li>
-            <li><b>再看</b>${DM.tone[dm.key][c.element]}</li>
-            <li><b>收着点</b>今天忌${F.jj.ji}，${mv.watch}。</li>
-          </ul>
-        </div>
-      </section>`;
-    }).join('');
-  }
-
   return DM.doms.map(dm=>{
     const tally = {};
     items.forEach(o=>{ tally[o.card.element] = (tally[o.card.element]||0) + 1; });
@@ -1106,6 +1063,100 @@ function buildDomains(drawn){
   }).join('');
 }
 
+const SINGLE_CARD_NOTES = {
+  sand: {"focus":"career","career":"把卡住的任务拆成一个可撤回的小试验，做完再看方向要不要改。","love":"打破一次习惯性的相处方式，提出一个两个人都能接受的新安排。"},
+  mist: {"focus":"career","career":"先列出还缺哪两条信息，再决定要不要接下新任务。","love":"如果对方的意思不明确，就问一个具体问题，给彼此时间回答。"},
+  snow: {"focus":"life","career":"给旧项目写一份交接清单，腾出的时间留给新起点。","love":"把旧争执收在一个双方认可的结论里，再讨论下一次怎么相处。"},
+  windy: {"focus":"career","career":"把有进展的事写成一段简报，主动约人确认下一步。","love":"直接说出一件你期待一起做的事，让对方也有空间提议。"},
+  sleep: {"focus":"life","career":"把需要判断力的事项移到精力最好的时段，先处理机械性工作。","love":"如果两人都累，约好什么时候再聊，先让争议冷却。"},
+  dream: {"focus":"life","career":"把反复想到的点子写下来，挑一个能用草稿验证的方向。","love":"想想你反复期待的是哪种相处感受，再说给对方听。"},
+  big: {"focus":"career","career":"给方案多写一个更有野心的版本，同时列清需要的资源。","love":"聊一个平时很少提及的共同愿望，先确认彼此的想象。"},
+  shadow: {"focus":"love","career":"把担忧分成已确认的问题和自己的猜测，先核实其中一项。","love":"当你读不懂对方的反应时，先说自己感受到什么，再问对方怎么想。"},
+  through: {"focus":"career","career":"主路线卡住时，找一个已经获准的小切口推进，再用结果争取支持。","love":"换一个低压力场合重提僵住的话题，例如一起散步的时候。"},
+  shield: {"focus":"love","career":"接新工作前说清交付范围和回复时间，给原计划留缓冲。","love":"明确说出一条让你感觉安全的界限，也听听对方的界限。"},
+  sword: {"focus":"career","career":"把有争议的决定还原成事实、影响和下一步，用证据处理分歧。","love":"挑一句诚实又克制的话说出不满，把批评落在具体行为上。"},
+  loop: {"focus":"love","career":"观察一次重复返工是在交接、审批还是需求阶段开始的。","love":"回看最近一次反复上演的争执，试着在触发点换一个回应。"},
+  create: {"focus":"career","career":"今天交一个能被评价的粗稿，用真实反馈替换脑内修改。","love":"一起做件可共同完成的小作品，让相处多一点新鲜话题。"},
+  love: {"focus":"love","career":"接受一次具体帮助，并清楚告诉对方哪部分最有用。","love":"把一句感谢说具体，也留意你是否同样允许自己被照顾。"},
+  move: {"focus":"life","career":"改变一个能恢复原状的工作条件，比较前后的效率。","love":"试着换一个见面地点或沟通时段，看交流会不会轻松一点。"},
+  libra: {"focus":"career","career":"把重要任务按投入和回报排一次序，调整最失衡的一项。","love":"列出两人承担的事务，一起协商哪件事适合重新分工。"},
+  lock: {"focus":"career","career":"暂缓承诺，先确认掌握资料和能拍板的分别是谁。","love":"愿意说多少由你决定，可以先分享一件具体而安全的小事。"},
+  float: {"focus":"life","career":"给开放探索留一段时间，到点选一个能落地的方案。","love":"给彼此一点单独安排的空间，再约一个确定的相处时间。"},
+  rain: {"focus":"life","career":"进展不理想时先做好最低限度的交付，把复盘留到情绪平稳后。","love":"告诉对方你现在想被听见还是想一起找办法，允许这次谈话慢一点。"},
+  little: {"focus":"career","career":"把任务缩成一个十分钟可以验收的动作，完成后记下进展。","love":"用一次简短问候或一个小约定表达在意，观察对方的回应。"},
+  cloud: {"focus":"career","career":"遇到有长远影响的选择，列好可核实的信息和最后决定时间。","love":"如果一时分不清犹豫来自哪里，约个时间再把话说完整。"},
+  mirror: {"focus":"love","career":"做决定前问自己，你更在意实际成果，还是别人的认可。","love":"把试探换成一句直接的需要，再听对方能不能回应。"},
+  nothing: {"focus":"life","career":"留一段空档清点手上项目，先确定哪件可以暂停。","love":"暂时停下对一段关系的反复推演，等双方愿意时再谈。"},
+  power: {"focus":"career","career":"把最有把握的资源集中到目前最大的瓶颈上。","love":"把积极帮忙改成先问对方需要什么，让你的支持用在对的地方。"},
+  bubbles: {"focus":"love","career":"清掉一项总让你分心的杂事，再回到最需要专注的任务。","love":"让积下来的小情绪有出口，今天只挑一件小事讲清楚。"},
+  arrow: {"focus":"career","career":"给分散的精力选一个靶子，设一个今天能看见的进度。","love":"如果想拉近关系，主动发出一次时间地点都明确的邀约。"},
+  storm: {"focus":"life","career":"变动密集时先保护交付底线，暂缓追加新承诺。","love":"争执升温就先暂停，约好恢复沟通的时间再回来谈。"},
+  glow: {"focus":"life","career":"大方向模糊时，找一项有明确反馈的小工作先做完。","love":"把一次微小但真诚的善意说出来，留意对方如何接住。"},
+  beauty: {"focus":"career","career":"检查漂亮的方案能否回答实际需求，先验证其中一个承诺。","love":"说出一件平常会修饰过去的小感受，看看双方能否接纳真实的一面。"},
+  sweet: {"focus":"love","career":"收下赞赏后再核对合作条款，让喜欢和判断各归其位。","love":"享受新鲜感，顺便问清双方对见面频率或承诺的期待。"},
+  wood: {"focus":"career","career":"把长项目拆成每周可以重复完成的步骤，给成果时间。","love":"给彼此各自成长的空间，约定一个定期交流近况的时间。"},
+  flower: {"focus":"career","career":"整理已经取得的成果，挑一件值得公开展示或提交结项的。","love":"庆祝一次共同完成的事，并谢谢对方做出的具体贡献。"},
+  light: {"focus":"career","career":"公开说明优先目标和选择理由，邀请相关人给可执行的反馈。","love":"把未来的一项期待摆到明面上，讨论彼此愿意承担什么。"},
+  dark: {"focus":"life","career":"沿用已经有效的流程，给尚未明朗的选择设一个复查时间。","love":"允许沉默留一点时间，挑一个轻松时刻确认彼此的状态。"},
+  silent: {"focus":"life","career":"先在会议里听完整轮意见，记下真正需要你回答的一个问题。","love":"给对方说完的空间，回应前先复述你听到的重点。"},
+  song: {"focus":"love","career":"用最容易被听懂的方式讲你的进展，例如一张图配一句结论。","love":"选一句真心感谢或道歉的话，亲口说完再听对方。"},
+  freeze: {"focus":"career","career":"暂停新增需求，先把基础流程做成可以重复使用的版本。","love":"当意见暂时谈不拢，先守住双方接受的底线，留出低压相处空间。"},
+  jump: {"focus":"career","career":"抓住状态好的一段时间完成难点，提前安排验收和后续步骤。","love":"发起一个轻松的新活动，问清对方可接受的节奏再出发。"},
+  change: {"focus":"love","career":"用同事或客户的角度重写问题，看看最重要的限制有没有变。","love":"试着复述对方的立场，先问自己有没有听准，再表达你的看法。"},
+  watery: {"focus":"love","career":"对齐合作中的边界和优先级，给各方留一点调整余地。","love":"先说自己今天的状态，再问对方需要倾听、建议还是一点空间。"},
+  voice: {"focus":"love","career":"在讨论中明确说出一个被遗漏的信息，顺手邀请安静的人补充。","love":"主动向想了解的人问一个具体问题，让对话从卖力解释转向互相倾听。"},
+  firey: {"focus":"career","career":"只选一个最需要突破的难点，用集中的时间推进。","love":"把热情落成一个具体行动，先确认对方愿不愿意一起做。"},
+  fly: {"focus":"career","career":"选一项能拓展能力的小挑战，做完后记录学到的一点。","love":"提议一次跳出日常的见面，给对方留一个熟悉的备选方案。"},
+  dash: {"focus":"career","career":"安排一个有明确收尾时间的短冲刺，先完成最重要的里程碑。","love":"遇到想立刻说出口的话，先花几分钟整理，再决定什么时候说。"},
+  thunder: {"focus":"life","career":"突发变动时先保住关键工作，等信息稳定后再给出长期承诺。","love":"被一句话激到时先停一下，等平静后再说明自己在意哪里。"},
+  maze: {"focus":"career","career":"把问题画成三条路径，先请熟悉情况的人指出你漏掉的一条。","love":"如果你反复猜测关系走向，挑一个只有对方能回答的问题直接问。"},
+  shot: {"focus":"career","career":"把目标写成可衡量的一句话，删掉与它无关的本日任务。","love":"表达一个具体的期待，留出对方回答愿意、犹豫或拒绝的空间。"},
+  erase: {"focus":"life","career":"撤掉已经失效的一项例行任务，看看腾出来的时间怎么用。","love":"暂停一个让双方都疲惫的习惯，先协商一种更轻松的联系办法。"},
+  fight: {"focus":"career","career":"要争取机会，先读清规则并确定值得争取的实际收益。","love":"把冲突当成同一个问题来处理，先说出你们共有的目标。"},
+  return: {"focus":"career","career":"重启搁置的计划前写下上次失败的原因，这次先改一个条件。","love":"重新联络前确认你愿意改变什么，并尊重对方现在的选择。"},
+  time: {"focus":"life","career":"给拖延的项目定一个具体截止日和中途检查点。","love":"协调日程时给出两个明确时段，减少反复等待对方敲定。"},
+  twin: {"focus":"love","career":"找一个能力互补的人做短合作，先划清各自的交付范围。","love":"观察双方在哪些事情上自然互补，挑一件试着一起完成。"},
+  wave: {"focus":"life","career":"计划被打断时保留交付目标，调整顺序以适应新条件。","love":"先跟上对方的谈话节奏，再把自己的偏好清楚带进来。"},
+};
+
+function buildSingleCard(card, fortune){
+  const note = SINGLE_CARD_NOTES[card.id];
+  const focus = DM.doms.find(domain => domain.key === note.focus);
+  const domains = [focus, ...DM.doms.filter(domain => domain !== focus)];
+  const advice = {career: note.career, love: note.love, life: clean(card.advice) + '。'};
+  const relation = dayRelation(fortune.el, card.element);
+  const dailyContext = fortune.card.id === card.id ? '本次抽牌和每日主题抽到了同一张牌。'
+    : relation.k === 'same' ? '两张牌属性相同，可以把每日主题当作这张牌的补充线索。'
+    : relation.k === 'opp' ? '两张牌的属性相对。碰到需要现在决定的事，可以先试一个容易调整的做法。'
+    : '两张牌的属性不同。每日主题可以作背景，具体行动优先看本次抽到的牌。';
+  return `
+    <div class="today single-draw">
+      <div class="tcard">
+        <span class="tl">本次抽牌</span><b>${card.name_cn}</b><i>${card.symbol}</i>
+      </div>
+      <div class="tinfo">
+        <p><span>关键词</span>${kw(card)}</p>
+        <p><span>优先关注</span>${focus.name}</p>
+        <p><span>牌面提示</span>${card.lucky.color} · ${card.lucky.item}</p>
+      </div>
+    </div>
+    <b class="st">分维度解读</b>
+    ${domains.map(domain => `
+      <section class="dm" data-domain="${domain.key}">
+        <h3><span class="di">${domain.icon}</span>${domain.name}<em>${domain.en}</em></h3>
+        <p class="lead">${advice[domain.key]}</p>
+        ${domain.key === 'life' ? `<p class="advp"><b>今天试试</b>${card.lucky.action}</p>` : ''}
+      </section>`).join('')}
+    <section class="dm daily-background">
+      <h3>每日运势 <em>${fortune.date}</em></h3>
+      <p class="lead">每日主题为「${fortune.card.name_cn}」。${fortune.card.symbol}。</p>
+      <p class="dayrel ${relation.k}">${dailyContext}</p>
+      <p class="advp"><b>宜</b>${fortune.jj.yi}　<b>忌</b>${fortune.jj.ji}</p>
+      <p class="advp"><b>幸运色</b>${fortune.lucky}　<b>幸运数</b>${fortune.num}</p>
+    </section>
+    <p class="sub single-source">牌面象征参考项目整理的卡牌资料。分领域解读与每日运势为本站编写。 <a href="https://www.kodansha.co.jp/comic/products/0000045413" target="_blank" rel="noopener noreferrer">查看讲谈社占卜手册</a></p>`;
+}
+
 function finishSpread(){
   S.done = true;
   const _rt = $('reticle'); if(_rt) _rt.classList.remove('on','hit');
@@ -1114,6 +1165,10 @@ function finishSpread(){
   $('pickBtn').style.display = '';
   const d = S.drawn || [];
   $('summary').style.display = '';
+  if(S.sp.count === 1){
+    $('summary').innerHTML = buildSingleCard(d[0].card, F);
+    return;
+  }
   $('summary').innerHTML = `
     <div class="today">
       <div class="tcard">
