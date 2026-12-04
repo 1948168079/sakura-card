@@ -669,7 +669,7 @@ function start(id){
   $('summary').style.display = 'none';
   $('againBtn').style.display = 'none';
   $('pickBtn').style.display = 'none';
-  $('fanHint').textContent = COPY.hand_hint;
+  $('fanHint').textContent = '点击牌面即可抽牌。手势模式下，左右移动手掌拨牌，拇指和食指捏合一次，或食指连点两下选牌。';
 
   buildBoard(sp);
   buildRing();
@@ -1216,46 +1216,34 @@ function finishSpread(){
 
 /* ========== 手势：指向牌面 + 握拳/捏合选定 ========== */
 const camwrap=$('camwrap'), video=$('video'), overlay=$('overlay');
-const cursor=$('hcur');
 const CONN=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],
   [9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
 
 let handLandmarker=null, rafId=0, camOn=false, lastT=-1, lastSeen=0;
 let cameraSession = null;
 let visionLoading = null;
-let sx=-1, sy=-1, prevX=0, prevY=0, speed=0;
-let charge=0, charging=null, coolUntil=0;
-let tapState='idle', tapBase=0, tapStart=0, tapCard=null, tapCount=0, tapFirst=0, tapPulse=0;
-let palmX=null, palmPrev=null, palmVel=0, palmLastMove=0;
-let hoverEl=null, aim=null;
-
-cursor.innerHTML = '';
+let charge=0, coolUntil=0;
+let tapState='idle', tapBase=null, tapStart=0, tapCount=0, tapFirst=0, tapPulse=0;
+let palmPrev=null, palmVel=0, palmLastMove=0;
+let aim=null, pinchOpen=false, trackingErrors=0;
 
 async function loadVision(){
-  if(typeof window.loadSakuraVisionModule !== 'function'){
-    throw new Error('当前浏览器无法加载手势模块，可以继续点击选牌');
-  }
-  const bases = [
-    'https://fastly.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14',
-    'https://unpkg.com/@mediapipe/tasks-vision@0.10.14'
-  ];
-  let err;
-  for(const base of bases){
+  const directory = new URL('.', location.href);
+  const module = await window.loadSakuraVisionModule(new URL('vision_bundle.mjs',directory).href);
+  const fileset = await module.FilesetResolver.forVisionTasks(directory.href.replace(/\/$/,''));
+  const mobile = window.matchMedia('(pointer: coarse)').matches;
+  let failure;
+  for(const delegate of mobile ? ['CPU','GPU'] : ['GPU','CPU']){
     try{
-      const vision = await window.loadSakuraVisionModule(base + '/vision_bundle.mjs');
-      const fileset = await vision.FilesetResolver.forVisionTasks(base + '/wasm');
-      handLandmarker = await vision.HandLandmarker.createFromOptions(fileset,{
-        baseOptions:{
-          modelAssetPath:'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',
-          delegate:'GPU'
-        },
+      handLandmarker = await module.HandLandmarker.createFromOptions(fileset,{
+        baseOptions:{modelAssetPath:new URL('hand_landmarker.task',directory).href,delegate},
         runningMode:'VIDEO', numHands:1,
-        minHandDetectionConfidence:.4, minHandPresenceConfidence:.4, minTrackingConfidence:.4
+        minHandDetectionConfidence:.45, minHandPresenceConfidence:.45, minTrackingConfidence:.4
       });
       return;
-    }catch(e){ err = e; }
+    }catch(error){ failure = error; }
   }
-  throw err;
+  throw failure;
 }
 
 function prepareVision(){
@@ -1298,6 +1286,8 @@ $('camBtn').onclick = async () => {
     if(cameraSession !== session) return;
     camOn = true;
     lastT = -1;
+    trackingErrors = 0;
+    resetHandMotion();
     $('camBtn').classList.add('live');
     $('camTxt').textContent = '手势已开启';
     $('camState').textContent = '把手抬进画面';
@@ -1327,8 +1317,9 @@ function stopCam(){
   camwrap.classList.remove('on');
   $('camBtn').classList.remove('live');
   $('camTxt').textContent = '手势选牌';
-  charge=0; charging=null; setHover(null); clearHoverEl(); clearCharge();
-  tapCard=null; tapCount=0; tapState='idle';
+  setHover(null);
+  clearCharge();
+  resetHandMotion();
   const reticle = $('reticle');
   reticle.classList.remove('hit');
   reticle.classList.toggle('on', !!S.ringItems && !S.done);
@@ -1341,49 +1332,71 @@ function loop(){
   if(video.currentTime===lastT) return;
   lastT = video.currentTime;
   let res;
-  try{ res = handLandmarker.detectForVideo(video, performance.now()); }catch(e){ return; }
+  try{
+    res = handLandmarker.detectForVideo(video, performance.now());
+    trackingErrors = 0;
+  }catch(error){
+    if(++trackingErrors >= 4){
+      stopCam();
+      toast('摄像头已打开，但手势识别无法运行。可以重新开启或继续点击选牌。');
+    }
+    return;
+  }
   drawOverlay(res);
   stepHand(res);
   ringInertia();
 }
 
-/* 手型：握拳 或 拇指食指捏合，两种都算“选定” */
-/* 食指上下“点”一下：下去再回来算一次 */
-function detectTap(y, h){
-  const now = performance.now();
-  const thr = Math.max(8, h * 0.075);
+function resetHandMotion(){
+  palmPrev = null;
+  palmVel = 0;
+  tapState = 'idle';
+  tapBase = null;
+  tapCount = 0;
+  tapPulse = 0;
+  pinchOpen = false;
+  charge = 0;
+  aim = null;
+}
 
+function handDistance(a,b){
+  const height = video.videoHeight || 1;
+  return Math.hypot((a.x-b.x) * (video.videoWidth || height) / height, a.y-b.y);
+}
+
+function detectPinch(lm, handSize){
+  const gap = handDistance(lm[4],lm[8]) / handSize;
+  if(gap > .52){
+    pinchOpen = true;
+    return false;
+  }
+  if(gap < .30 && pinchOpen){
+    pinchOpen = false;
+    return true;
+  }
+  return false;
+}
+
+function detectTap(y, now){
+  const threshold = .16;
+  if(tapBase === null){ tapBase = y; return 0; }
   if(tapState === 'idle'){
-    tapBase += (y - tapBase) * 0.12;
-    if(y - tapBase > thr){
-      tapState = 'down';
-      tapStart = now;
-      tapCard = aim;
-      return 0;
+    if(y-tapBase > threshold){
+      tapState='down';
+      tapStart=now;
+    }else{
+      tapBase += (y-tapBase)*.16;
     }
-    if(tapCount && now - tapFirst > 1100) tapCount = 0;
+    if(tapCount && now-tapFirst > 1150) tapCount=0;
     return 0;
   }
-
-  if(tapState === 'down'){
-    if(now - tapStart > 700){ tapState = 'idle'; return 0; }
-    if(y - tapBase < thr * 0.4){
-      tapState = 'idle';
-      tapPulse = now;
-      if(!tapCard) { tapCount = 0; return 0; }
-      if(tapCount === 0){
-        tapCount = 1; tapFirst = now;
-        return 1;                       // 第一下
-      }
-      if(now - tapFirst < 1100){
-        tapCount = 0;
-        return 2;                       // 第二下 = 选定
-      }
-      tapCount = 1; tapFirst = now;
-      return 1;
-    }
-  }
-  return 0;
+  if(now-tapStart > 650){ tapState='idle'; tapBase=y; return 0; }
+  if(y-tapBase >= threshold*.42) return 0;
+  tapState='idle';
+  if(tapCount && now-tapFirst <= 1150){ tapCount=0; return 2; }
+  tapCount=1;
+  tapFirst=now;
+  return 1;
 }
 
 function ringInertia(){
@@ -1402,71 +1415,40 @@ function ringInertia(){
 }
 
 function stepHand(res){
-  const has = res && res.landmarks && res.landmarks.length;
-  if(!has){
-    if(performance.now() - lastSeen > 420){
-      setHover(null); clearHoverEl(); charge = 0; tapCard = null; tapCount = 0; tapState='idle'; clearCharge();
-      palmX = null; palmPrev = null; palmVel *= 0.94;
-      $('camState').textContent='没识别到手，把手抬高一点';
+  const lm = res && res.landmarks && res.landmarks[0];
+  const now = performance.now();
+  if(!lm){
+    if(now-lastSeen > 420){
+      setHover(null);
+      if(aim) clearCharge();
+      resetHandMotion();
+      $('camState').textContent = '请让整只手进入预览画面';
     }
     return;
   }
-  lastSeen = performance.now();
-
-  const lm = res.landmarks[0];
-  const r = video.getBoundingClientRect();
-  const P = i => [r.left + (1 - lm[i].x) * r.width, r.top + lm[i].y * r.height];
-  const [tx, ty] = P(8);
-
-  if(sx < 0){ sx = tx; sy = ty; prevX = tx; prevY = ty; tapBase = ty; }
-
-  // 点一下的判定用原始指尖 y，点的时候光标不跟着动
-  const tap = detectTap(ty, r.height);
-
-  // 微抖死区：手不动时不飘
-  const dx0 = tx - sx, dy0 = ty - sy;
-  const dead = Math.abs(dx0) < 0.8 && Math.abs(dy0) < 0.8;
-  if(tapState !== 'down' && !dead){
-    sx += dx0 * 0.62;
-    sy += dy0 * 0.62;
+  lastSeen = now;
+  if(!S.ringItems || S.done){
+    $('camState').textContent = S.done ? '本轮已抽完' : '已识别到手 · 请先点选牌阵';
+    return;
   }
-  speed = speed * 0.6 + (Math.abs(sx - prevX) + Math.abs(sy - prevY)) * 0.4;
-  prevX = sx; prevY = sy;
-
-  // 手掌推移 => 拨动牌环
-  if(S.ringItems && !S.done){
-    const px = r.left + (1 - lm[9].x) * r.width;
-    if(palmX === null){ palmX = px; palmPrev = px; }
-    const dx = px - palmPrev;
-    palmPrev = px;
-    if(Math.abs(dx) > 0.25){
-      const d = Math.max(-26, Math.min(26, (dx / Math.max(80, r.width)) * 250));
-      RING.rot += d;
-      palmVel = palmVel * 0.35 + d * 0.65;
-      palmLastMove = performance.now();
-      RING.targetRot = null;
-      applyRing();
-    }else{
-      palmVel *= 0.90;
-    }
+  const px = 1-lm[9].x;
+  const dx = palmPrev === null ? 0 : px-palmPrev;
+  palmPrev = px;
+  if(Math.abs(dx) > .004){
+    const angle = Math.max(-26,Math.min(26,dx*260));
+    RING.rot += angle;
+    palmVel = palmVel*.35 + angle*.65;
+    palmLastMove = now;
+    RING.targetRot = null;
+    applyRing();
+  }else{
+    palmVel *= .90;
   }
-
-  edgeScroll(sy);
-  updatePointer(tap);
+  const handSize = Math.max(handDistance(lm[0],lm[9]), .035);
+  const pinch = detectPinch(lm,handSize);
+  const tap = pinchOpen ? detectTap((lm[8].y-lm[5].y)/handSize, now) : 0;
+  updatePointer(pinch ? 2 : tap);
 }
-
-function clickableAt(x, y){
-  const el = document.elementFromPoint(x, y);
-  if(!el) return null;
-  return el.closest('button,.pick,.rcard,a,.mask,.btn');
-}
-function setHoverEl(el){
-  if(el === hoverEl) return;
-  if(hoverEl) hoverEl.classList.remove('ghover');
-  hoverEl = el;
-  if(hoverEl) hoverEl.classList.add('ghover');
-}
-function clearHoverEl(){ if(hoverEl){ hoverEl.classList.remove('ghover'); hoverEl = null; } }
 
 function aimingItem(){
   if(!S.ringItems) return null;
@@ -1493,12 +1475,14 @@ function updatePointer(tap){
 
   if(tap === 1){
     $('camState').textContent = '第一下 · 再点一下选定';
+    tapPulse = now;
     charge = 0.55;
   }else if(tap === 2){
     $('camState').textContent = '已选定';
+    tapPulse = now;
     charge = 1;
   }else{
-    $('camState').textContent = it ? `光圈里是「${it.card.name_cn}」，点两下` : '手掌拨动牌环';
+    if(now-tapPulse > 500) $('camState').textContent = it ? '拇指与食指捏合选牌' : '左右移动手掌';
     charge = Math.max(0, charge - 0.08);
   }
   paintCharge();
@@ -1507,7 +1491,7 @@ function updatePointer(tap){
   coolUntil = now + 420;
   charge = 0; tapCount = 0; paintCharge();
 
-  it.el.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true}));
+  choose(it);
 }
 
 function paintCharge(){
@@ -1524,13 +1508,6 @@ function clearCharge(){
   const ag = $('aimGlow'); if(ag) ag.classList.remove('cast');
   if(aim && aim.el){ aim.el.classList.remove('charging'); aim.el.style.removeProperty('--c'); }
   document.querySelectorAll('.rcard.charging').forEach(el=>{ el.classList.remove('charging'); el.style.removeProperty('--c'); });
-}
-
-function edgeScroll(y){
-  const H = window.innerHeight;
-  const zone = H * 0.13;
-  if(y < zone) window.scrollBy(0, -Math.round((zone - y) / 26));
-  else if(y > H - zone) window.scrollBy(0, Math.round((y - (H - zone)) / 26));
 }
 
 function drawOverlay(res){
@@ -1571,6 +1548,21 @@ function openSpreadFromAddress(){
   document.documentElement.classList.remove('boot-draw');
 }
 
+$('pickBox').addEventListener('click', event => {
+  if(!cameraSession || event.defaultPrevented || event.button !== 0 ||
+    event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+  const link = event.target.closest('a.spread-start');
+  if(!link) return;
+  try{
+    history.pushState(null, '', link.href);
+  }catch(error){
+    return;
+  }
+  event.preventDefault();
+  resetHandMotion();
+  openSpreadFromAddress();
+});
+window.addEventListener('popstate', openSpreadFromAddress);
 window.addEventListener('hashchange', openSpreadFromAddress);
 openSpreadFromAddress();
 $('drawStatus').hidden = true;
