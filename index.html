@@ -571,7 +571,7 @@ function resetDraw(){
 
 function goHome(){
   resetDraw();
-  if(camOn) stopCam();
+  if(cameraSession) stopCam();
   $('act-board').classList.remove('on');
   $('act-hero').classList.add('on');
   $('backBtn').style.display = 'none';
@@ -1203,6 +1203,8 @@ const CONN=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11]
   [9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
 
 let handLandmarker=null, rafId=0, camOn=false, lastT=-1, lastSeen=0;
+let cameraSession = null;
+let visionLoading = null;
 let sx=-1, sy=-1, prevX=0, prevY=0, speed=0;
 let charge=0, charging=null, coolUntil=0;
 let tapState='idle', tapBase=0, tapStart=0, tapCard=null, tapCount=0, tapFirst=0, tapPulse=0;
@@ -1238,43 +1240,80 @@ async function loadVision(){
   throw err;
 }
 
-$('camBtn').onclick = async () => {
-  if(camOn){ stopCam(); return; }
-  if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
-    toast('这个环境不支持摄像头，换浏览器或新窗口打开试试'); return;
+function prepareVision(){
+  if(!visionLoading){
+    visionLoading = loadVision().catch(error => {
+      visionLoading = null;
+      throw error;
+    });
   }
-  $('camTxt').textContent='准备中';
+  return visionLoading;
+}
+
+$('camBtn').onclick = async () => {
+  if(cameraSession){ stopCam(); return; }
+  if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+    toast('这个环境不支持摄像头，请用 Safari 或 Chrome 打开'); return;
+  }
+  if(typeof window.loadSakuraVisionModule !== 'function'){
+    toast('当前浏览器不支持手势识别，可以继续点击选牌'); return;
+  }
+  const session = {};
+  cameraSession = session;
+  $('camTxt').textContent = '等待摄像头授权';
   try{
-    if(!handLandmarker){ $('camState').textContent='加载模型'; await loadVision(); }
     const stream = await navigator.mediaDevices.getUserMedia({
-      video:{width:{ideal:640},height:{ideal:480},frameRate:{ideal:30},facingMode:'user'},audio:false});
-    video.srcObject = stream; await video.play();
-    camwrap.classList.add('on'); camOn = true;
-    $('camBtn').classList.add('live'); $('camTxt').textContent='手势已开启';
-    $('camState').textContent='把手抬进画面';
+      video:{width:{ideal:640},height:{ideal:480},frameRate:{ideal:30},facingMode:'user'},audio:false
+    });
+    if(cameraSession !== session){
+      stream.getTracks().forEach(track => track.stop());
+      return;
+    }
+    stream.getVideoTracks().forEach(track => track.addEventListener('ended', () => {
+      if(cameraSession === session) stopCam();
+    }));
+    video.srcObject = stream;
+    camwrap.classList.add('on');
+    $('camTxt').textContent = '关闭摄像头';
+    $('camState').textContent = handLandmarker ? '正在打开预览' : '正在加载手势模型';
+    await Promise.all([video.play(), prepareVision()]);
+    if(cameraSession !== session) return;
+    camOn = true;
+    lastT = -1;
+    $('camBtn').classList.add('live');
+    $('camTxt').textContent = '手势已开启';
+    $('camState').textContent = '把手抬进画面';
     lastSeen = performance.now();
     loop();
   }catch(err){
-    $('camTxt').textContent='手势不可用';
+    if(cameraSession !== session) return;
+    stopCam();
     const name = err && err.name;
-    if(name==='NotAllowedError' || name==='SecurityError'){
-      toast('摄像头被拦下了：允许授权，或在新窗口打开页面再试');
-    }else if(name==='NotFoundError'){
-      toast('没找到摄像头设备');
+    if(name === 'NotAllowedError' || name === 'SecurityError'){
+      toast('请在浏览器中允许摄像头权限，或继续点击选牌');
+    }else if(name === 'NotFoundError'){
+      toast('没找到摄像头设备，可以继续点击选牌');
     }else{
-      toast('启动失败：' + ((err && err.message) || name || '未知原因'));
+      toast('手势识别暂时无法启动，可以继续点击选牌');
     }
   }
 };
 
 function stopCam(){
-  camOn=false; cancelAnimationFrame(rafId);
-  const s=video.srcObject; if(s) s.getTracks().forEach(t=>t.stop());
-  video.srcObject=null; camwrap.classList.remove('on');
-  $('camBtn').classList.remove('live'); $('camTxt').textContent='手势选牌';
+  cameraSession = null;
+  camOn = false;
+  cancelAnimationFrame(rafId);
+  const stream = video.srcObject;
+  if(stream) stream.getTracks().forEach(track => track.stop());
+  video.srcObject = null;
+  camwrap.classList.remove('on');
+  $('camBtn').classList.remove('live');
+  $('camTxt').textContent = '手势选牌';
   charge=0; charging=null; setHover(null); clearHoverEl(); clearCharge();
   tapCard=null; tapCount=0; tapState='idle';
-  const rt=$('reticle'); if(rt) rt.classList.remove('on','hit');
+  const reticle = $('reticle');
+  reticle.classList.remove('hit');
+  reticle.classList.toggle('on', !!S.ringItems && !S.done);
 }
 
 function loop(){
