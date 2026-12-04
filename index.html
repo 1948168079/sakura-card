@@ -91,8 +91,7 @@ h1{font-family:var(--serif);font-weight:600;font-size:clamp(24px,4.4vw,38px);let
 .pick .bd{display:inline-block;font-size:9.5px;letter-spacing:.16em;color:var(--gold);border:1px solid var(--line);
   border-radius:10px;padding:2px 8px;margin-bottom:10px}
 .pick h3{font-family:var(--serif);font-size:17px;font-weight:600;letter-spacing:.05em;margin-bottom:6px}
-.spread-start{font:inherit;letter-spacing:inherit;color:inherit;border:0;background:none;cursor:pointer;text-align:left}
-.spread-start::after{content:"";position:absolute;inset:0;z-index:1}
+.spread-start{display:block;color:inherit;text-decoration:none;touch-action:manipulation}
 .pick:focus-within{outline:2px solid var(--gold);outline-offset:2px}
 .pick p{font-size:12px;color:var(--dim);line-height:1.85}
 .pick .focus{margin:6px 0 8px;font-size:14px;color:#ffe0b4;letter-spacing:.02em}
@@ -415,30 +414,30 @@ body::before{animation:starlight 8s ease-in-out infinite alternate}
       <div class="sec-p">牌阵、牌位含义、判读方式都按官方卡牌书来：先看位置的含意，再看牌本身的象征，两者叠起来读。</div>
       <p class="sec-p" id="drawStatus" role="status">正在准备抽牌。如果这条提示一直显示，请用 Safari 或 Chrome 打开此网址。</p>
       <div class="picks" id="pickBox">
-        <div class="pick" data-id="five">
+        <a class="pick spread-start" href="#draw-five" aria-labelledby="spread-five-title">
           <span class="bd">官方占卜法</span>
-          <h3><button class="spread-start" type="button">十字五牌</button></h3>
+          <h3 id="spread-five-title">十字五牌</h3>
           <div class="focus"><span class="lab">测什么</span>测一件事接下来会怎么走</div>
           <p>适合问：现在卡着的这件事，往后会怎么发展，我该往哪边使劲。</p>
           <p class="see">能看清：眼下站在什么位置、什么在挡你、结局大概什么样、破局点在哪，还有那份你没想到的好运。</p>
           <div class="n">5 张 · 40 张牌组</div>
-        </div>
-        <div class="pick" data-id="ten">
+        </a>
+        <a class="pick spread-start" href="#draw-ten" aria-labelledby="spread-ten-title">
           <span class="bd">原作摆法</span>
-          <h3><button class="spread-start" type="button">十牌阵</button></h3>
+          <h3 id="spread-ten-title">十牌阵</h3>
           <div class="focus"><span class="lab">测什么</span>测一件大事的全貌</div>
           <p>适合问：一段关系、一个项目、一个还没做的决定，整体到底是个什么局面。</p>
           <p class="see">能看清：最上面那句提示、四角的旁证、中间三张的实情、底下的根基，还有这件事牵扯到的关键人。</p>
           <div class="n">10 张 · 53 张牌组</div>
-        </div>
-        <div class="pick" data-id="daily">
+        </a>
+        <a class="pick spread-start" href="#draw-daily" aria-labelledby="spread-daily-title">
           <span class="bd">随时可抽</span>
-          <h3><button class="spread-start" type="button">一张牌</button></h3>
+          <h3 id="spread-daily-title">一张牌</h3>
           <div class="focus"><span class="lab">测什么</span>测今天这一天</div>
           <p>适合问：今天状态怎么样、哪句话要记住。不想大动干戈的时候，抽一张就够。</p>
           <p class="see">能看清：今天的底色，和一句今天用得上的提醒。</p>
           <div class="n">1 张 · 53 张牌组</div>
-        </div>
+        </a>
       </div>
     </div>
 
@@ -584,8 +583,15 @@ function goHome(){
   window.scrollTo({top:0,behavior:'smooth'});
 }
 
-$('backBtn').onclick = goHome;
-$('pickBtn').onclick = goHome;
+function returnToSpreads(){
+  if(location.hash.indexOf('#draw-') === 0){
+    history.replaceState(history.state, '', location.pathname + location.search);
+  }
+  goHome();
+}
+
+$('backBtn').onclick = returnToSpreads;
+$('pickBtn').onclick = returnToSpreads;
 
 $('againBtn').onclick = () => {
   if(!S.sp) return;
@@ -1495,10 +1501,17 @@ function toast(msg){
   clearTimeout(tt); tt=setTimeout(()=>t.classList.remove('on'),2800);
 }
 
-const spreadButtons = document.querySelectorAll('#pickBox .spread-start');
-Array.prototype.forEach.call(spreadButtons, button => {
-  button.addEventListener('click', () => start(button.closest('[data-id]').dataset.id));
-});
+function openSpreadFromAddress(){
+  const match = /^#draw-(five|ten|daily)$/.exec(location.hash);
+  if(match){
+    start(match[1]);
+  }else if($('act-board').classList.contains('on')){
+    goHome();
+  }
+}
+
+window.addEventListener('hashchange', openSpreadFromAddress);
+openSpreadFromAddress();
 $('drawStatus').hidden = true;
 })();
 </script>
