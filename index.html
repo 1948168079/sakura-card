@@ -303,7 +303,7 @@ footer{margin-top:56px;padding-top:22px;border-top:1px solid rgba(255,255,255,.0
 
 @media(max-width:700px){
   body{background-attachment:scroll}
-  #act-hero{animation:none}
+  #act-hero,#act-board{animation:none}
   main{padding-inline:14px}
   #pickBox{grid-template-columns:minmax(0,1fr)}
   #stepBox{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -592,7 +592,6 @@ function start(id){
   const sp = DATA.spreads.find(s=>s.id===id);
   if(!sp) return;
   resetDraw();
-  const activeRound = round;
   S.sp = sp; S.placed = 0; S.locked = false; S.done = false; S.ringItems = []; S.drawn = []; S.takenIds = new Set();
 
   let pool = CARDS.filter(c=>!c.special);
@@ -615,16 +614,6 @@ function start(id){
   buildBoard(sp);
   buildRing();
   window.scrollTo(0, 0);
-  setTimeout(()=>{
-    if(round !== activeRound) return;
-    const bw = $('board').getBoundingClientRect();
-    const fr = $('ringwrap').getBoundingClientRect();
-    const over = fr.bottom + 44 - window.innerHeight;
-    if(over <= 0) return;
-    const maxScroll = Math.max(0, bw.top + window.scrollY - 104);
-    const target = Math.min(window.scrollY + over, maxScroll);
-    window.scrollBy({top: target - window.scrollY, behavior:'smooth'});
-  }, 420);
 }
 
 function buildBoard(sp){
