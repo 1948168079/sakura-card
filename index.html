@@ -95,6 +95,12 @@ h1{font-family:var(--serif);font-weight:600;font-size:clamp(24px,4.4vw,38px);let
 .pick .see{margin-top:6px;color:#b9a7c9;font-size:12px}
 .pick .n{margin-top:14px;font-size:10.5px;letter-spacing:.18em;color:var(--gold)}
 
+#stepBox{grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr))}
+#stepBox .pick{cursor:default}
+#stepBox h3{color:var(--gold);font-family:var(--lat);font-size:15px}
+#stepBox .incantation{grid-column:1/-1}
+#stepBox .incantation h3{color:var(--pink-2);font-family:var(--serif);font-size:14px}
+
 /* stage */
 .stage{margin-top:24px}
 .bar{position:relative;z-index:40;display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px;padding-top:8px;background:linear-gradient(180deg,rgba(13,7,20,.96),rgba(13,7,20,.82));backdrop-filter:blur(8px);
@@ -293,7 +299,15 @@ footer{margin-top:56px;padding-top:22px;border-top:1px solid rgba(255,255,255,.0
   font-size:11px;color:#7a6d8f;line-height:2;text-align:center}
 
 @media(max-width:700px){
-  .hero{padding:32px 0 4px}
+  body{background-attachment:scroll}
+  #act-hero{animation:none}
+  main{padding-inline:14px}
+  #pickBox{grid-template-columns:minmax(0,1fr)}
+  #stepBox{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #act-hero .pick{padding:14px}
+  #act-hero .sec{margin-top:32px}
+  .hero{padding:24px 0 4px}
+  .hero .seal{width:54px;height:54px;margin-bottom:12px}
   .hero h1{font-size:26px;line-height:1.35}
   .hero p{font-size:13px}
   .fan{height:136px}
@@ -351,9 +365,9 @@ footer{margin-top:56px;padding-top:22px;border-top:1px solid rgba(255,255,255,.0
         </svg>
         <b>✦</b>
       </div>
-      <h1 id="heroTitle"></h1>
-      <p class="sub" id="heroSub"></p>
-      <p class="desc" id="heroDesc"></p>
+      <h1 id="heroTitle">摊开牌，把想问的事交给风</h1>
+      <p class="sub" id="heroSub">SAKURA CARD · 小樱牌占卜</p>
+      <p class="desc" id="heroDesc">53 张小樱牌围成一圈，手掌一拨就转。把牌停在中间的取景框里，食指连点两下，就是它了。</p>
       <div class="ribbon">
         <span>53 张小樱牌</span><span>官方手册两种围法</span><span>手势滑动选牌</span><span>数据不出设备</span>
       </div>
@@ -362,13 +376,59 @@ footer{margin-top:56px;padding-top:22px;border-top:1px solid rgba(255,255,255,.0
     <div class="sec">
       <div class="sec-h"><i>SPREAD</i><h2>选一套摆法</h2></div>
       <div class="sec-p">牌阵、牌位含义、判读方式都按官方卡牌书来：先看位置的含意，再看牌本身的象征，两者叠起来读。</div>
-      <div class="picks" id="pickBox"></div>
+      <div class="picks" id="pickBox">
+        <div class="pick" data-id="five">
+          <span class="bd">官方占卜法</span>
+          <h3>十字五牌</h3>
+          <div class="focus"><span class="lab">测什么</span>测一件事接下来会怎么走</div>
+          <p>适合问：现在卡着的这件事，往后会怎么发展，我该往哪边使劲。</p>
+          <p class="see">能看清：眼下站在什么位置、什么在挡你、结局大概什么样、破局点在哪，还有那份你没想到的好运。</p>
+          <div class="n">5 张 · 40 张牌组</div>
+        </div>
+        <div class="pick" data-id="ten">
+          <span class="bd">原作摆法</span>
+          <h3>十牌阵</h3>
+          <div class="focus"><span class="lab">测什么</span>测一件大事的全貌</div>
+          <p>适合问：一段关系、一个项目、一个还没做的决定，整体到底是个什么局面。</p>
+          <p class="see">能看清：最上面那句提示、四角的旁证、中间三张的实情、底下的根基，还有这件事牵扯到的关键人。</p>
+          <div class="n">10 张 · 53 张牌组</div>
+        </div>
+        <div class="pick" data-id="daily">
+          <span class="bd">随时可抽</span>
+          <h3>一张牌</h3>
+          <div class="focus"><span class="lab">测什么</span>测今天这一天</div>
+          <p>适合问：今天状态怎么样、哪句话要记住。不想大动干戈的时候，抽一张就够。</p>
+          <p class="see">能看清：今天的底色，和一句今天用得上的提醒。</p>
+          <div class="n">1 张 · 53 张牌组</div>
+        </div>
+      </div>
     </div>
 
     <div class="sec">
       <div class="sec-h"><i>RITUAL</i><h2>摆牌流程</h2></div>
-      <div class="sec-p" id="ritualIntro"></div>
-      <div class="picks" id="stepBox" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr))"></div>
+      <div class="sec-p" id="ritualIntro">先把想问的事在心里说清楚，越具体越好。别问「我以后会怎样」，问「这件事我该注意什么」——手册里就是这么提的，这样问，牌答得也准。</div>
+      <div class="picks" id="stepBox">
+        <div class="pick">
+          <h3>01</h3>
+          <p>左手洗牌，把想问的事在心里说一遍。</p>
+        </div>
+        <div class="pick">
+          <h3>02</h3>
+          <p>把牌归成一堆，再用左手随意分成三堆。</p>
+        </div>
+        <div class="pick">
+          <h3>03</h3>
+          <p>用左手把三堆随意合成一堆。</p>
+        </div>
+        <div class="pick">
+          <h3>04</h3>
+          <p>背面朝上，一张张把牌摆进牌阵的位置。</p>
+        </div>
+        <div class="pick incantation">
+          <h3>问卜语</h3>
+          <p>「小樱牌啊，请回答我的问题……」<br>全程用左手。手册里的说法很直白：右手做事，左手接话。</p>
+        </div>
+      </div>
     </div>
   </section>
 
@@ -408,7 +468,7 @@ footer{margin-top:56px;padding-top:22px;border-top:1px solid rgba(255,255,255,.0
   </section>
 
   <footer>
-    <span id="ftDisclaimer"></span><br><span id="ftPrivacy"></span>
+    <span id="ftDisclaimer">本站为《魔卡少女樱》同人作品，卡面为自制重绘，非官方原画，与 CLAMP / NHK / 讲谈社无隶属关系。占卜内容仅供娱乐，不构成任何预测或建议。</span><br><span id="ftPrivacy">摄像头画面只在你的浏览器里处理，不上传、不保存。</span>
   </footer>
 </main>
 
@@ -452,31 +512,6 @@ const backOnly = () => `<div class="face back">${backHTML()}</div>`;
 /* ========== 状态 ========== */
 const S = { sp:null, deck:[], fan:[], placed:0, locked:false, done:false, targets:[] };
 
-$('heroTitle').textContent = COPY.hero_title;
-$('heroSub').textContent = COPY.hero_sub;
-$('heroDesc').textContent = COPY.hero_desc;
-$('ritualIntro').textContent = DATA.ritual.intro;
-$('ftDisclaimer').textContent = COPY.disclaimer;
-$('ftPrivacy').textContent = COPY.privacy;
-
-$('pickBox').innerHTML = DATA.spreads.map(s=>`
-  <div class="pick" data-id="${s.id}">
-    <span class="bd">${s.badge}</span>
-    <h3>${s.name}</h3>
-    <div class="focus"><span class="lab">测什么</span>${s.focus}</div>
-    <p>${s.ask}</p>
-    <p class="see">${s.see}</p>
-    <div class="n">${s.count} 张 · ${s.deckLimit} 张牌组</div>
-  </div>`).join('');
-$('stepBox').innerHTML = DATA.ritual.steps.map(s=>`
-  <div class="pick" style="cursor:default">
-    <h3 style="color:var(--gold);font-family:var(--lat);font-size:15px">${String(s.no).padStart(2,'0')}</h3>
-    <p>${s.text}</p>
-  </div>`).join('') + `
-  <div class="pick" style="cursor:default;grid-column:1/-1">
-    <h3 style="color:var(--pink-2);font-family:var(--serif);font-size:14px">问卜语</h3>
-    <p>「${DATA.ritual.incantation}」<br>${DATA.ritual.left_hand_note}</p>
-  </div>`;
 document.querySelectorAll('.pick[data-id]').forEach(el=>{ el.onclick = () => start(el.dataset.id); });
 
 function goHome(){
