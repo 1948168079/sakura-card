@@ -246,7 +246,8 @@ h1{font-family:var(--serif);font-weight:600;font-size:clamp(24px,4.4vw,38px);let
 .single-source a{color:var(--gold-2)}
 #summary .st{display:inline-block;margin:6px 8px 0 0;font-size:15px}
 .fanwrap,.fan{display:none}
-.fanhint{text-align:center;font-size:11.5px;color:var(--mute);letter-spacing:.12em;margin-top:10px;line-height:1.8}
+.draw-progress{text-align:center;font-size:12px;color:var(--gold-2);margin:10px 0}
+.fanhint{text-align:center;font-size:12px;color:var(--mute);margin:14px 0 0;line-height:1.7}
 .burst{position:fixed;pointer-events:none;z-index:125;transform:translate(-50%,-50%);
   animation:burst .9s cubic-bezier(.2,.8,.3,1) forwards}
 @keyframes burst{0%{opacity:0;transform:translate(-50%,-50%) scale(.35) rotate(0)}
@@ -411,7 +412,7 @@ body::before{animation:starlight 8s ease-in-out infinite alternate}
       </div>
       <h1 id="heroTitle">摊开牌，把想问的事交给风</h1>
       <p class="sub" id="heroSub">SAKURA CARD · 小樱牌占卜</p>
-      <p class="desc" id="heroDesc">53 张小樱牌围成一圈，手掌一拨就转。把牌停在中间的取景框里，食指连点两下，就是它了。</p>
+      <p class="desc" id="heroDesc">先选一套牌阵，再左右滑动牌环，点一张牌翻开。也可以随机抽完，直接查看解读。</p>
       <div class="ribbon">
         <span>53 张小樱牌</span><span>官方手册两种围法</span><span>手势滑动选牌</span><span>数据不出设备</span>
       </div>
@@ -450,28 +451,28 @@ body::before{animation:starlight 8s ease-in-out infinite alternate}
     </div>
 
     <div class="sec">
-      <div class="sec-h"><i>RITUAL</i><h2>摆牌流程</h2></div>
-      <div class="sec-p" id="ritualIntro">先把想问的事在心里说清楚，越具体越好。别问「我以后会怎样」，问「这件事我该注意什么」——手册里就是这么提的，这样问，牌答得也准。</div>
+      <div class="sec-h"><i>HOW TO PLAY</i><h2>线上摆牌流程</h2></div>
+      <div class="sec-p" id="ritualIntro">先想一个具体问题，例如「这件事我该留意什么？」。网页会自动洗牌、摆牌和翻牌，用手指就能完成。</div>
       <div class="picks" id="stepBox">
         <div class="pick">
-          <h3>01</h3>
-          <p>左手洗牌，把想问的事在心里说一遍。</p>
+          <h3>选牌阵</h3>
+          <p>点一张牌阵卡片进入。页面会自动洗牌，上方是待填的牌位，下方是可以滑动的牌环。</p>
         </div>
         <div class="pick">
-          <h3>02</h3>
-          <p>把牌归成一堆，再用左手随意分成三堆。</p>
+          <h3>滑动或直接点牌</h3>
+          <p>左右滑动牌环找牌，点任意一张可见的牌。想重新开始这一轮，可以点「重新洗牌」。</p>
         </div>
         <div class="pick">
-          <h3>03</h3>
-          <p>用左手把三堆随意合成一堆。</p>
+          <h3>依次入位</h3>
+          <p>抽中的牌会按顺序放入空位并自动翻开。也可以点「随机抽完」，让网页补齐剩余牌位。</p>
         </div>
         <div class="pick">
-          <h3>04</h3>
-          <p>背面朝上，一张张把牌摆进牌阵的位置。</p>
+          <h3>查看解读</h3>
+          <p>每张牌翻开后，下方会出现该牌位的解读。抽齐后，再往下看整轮结果。</p>
         </div>
         <div class="pick incantation">
-          <h3>问卜语</h3>
-          <p>「小樱牌啊，请回答我的问题……」<br>全程用左手。手册里的说法很直白：右手做事，左手接话。</p>
+          <h3>也可以用手势</h3>
+          <p>进入抽牌页后，点右上角「手势选牌」，并允许摄像头。左右移动手掌拨牌，拇指和食指捏合一次，或用食指连点两下，选中取景框里的牌。</p>
         </div>
       </div>
     </div>
@@ -489,8 +490,10 @@ body::before{animation:starlight 8s ease-in-out infinite alternate}
         </div>
       </div>
 
+      <p id="drawProgress" class="draw-progress" role="status"></p>
       <div class="board" id="board"></div>
 
+      <p class="fanhint" id="fanHint">左右滑动牌环，点一张牌翻开。也可以用「随机抽完」补齐剩余牌位。</p>
       <div class="ringwrap" id="ringwrap">
         <div class="reticle" id="reticle">
           <svg viewBox="0 0 200 320" preserveAspectRatio="none">
@@ -501,7 +504,6 @@ body::before{animation:starlight 8s ease-in-out infinite alternate}
         </div>
         <div class="ring" id="ring"></div>
       </div>
-      <div class="fanhint" id="fanHint"></div>
 
       <div class="reading" id="reading"></div>
       <div class="summary" id="summary" style="display:none"></div>
@@ -670,7 +672,7 @@ function start(id){
   $('summary').style.display = 'none';
   $('againBtn').style.display = 'none';
   $('pickBtn').style.display = 'none';
-  $('fanHint').textContent = '点击牌面即可抽牌。手势模式下，左右移动手掌拨牌，拇指和食指捏合一次，或食指连点两下选牌。';
+  updateDrawProgress();
 
   buildBoard(sp);
   buildRing();
@@ -901,6 +903,7 @@ function sealBurst(el){
 function placeCard(card){
   const sp = S.sp;
   const pos = sp.positions[S.placed++];
+  updateDrawProgress();
   const cw = CW[sp.count] || 15;
 
   const wrap = document.createElement('div');
@@ -1186,8 +1189,13 @@ function buildSingleCard(card, fortune){
     <p class="sub single-source">牌面象征参考项目整理的卡牌资料。分领域解读与每日运势为本站编写。 <a href="https://www.kodansha.co.jp/comic/products/0000045413" target="_blank" rel="noopener noreferrer">查看讲谈社占卜手册</a></p>`;
 }
 
+function updateDrawProgress(){
+  $('drawProgress').textContent = `已抽 ${S.placed} / ${S.sp.count} 张${S.done ? ' · 向下查看解读' : ''}`;
+}
+
 function finishSpread(){
   S.done = true;
+  updateDrawProgress();
   const _rt = $('reticle'); if(_rt) _rt.classList.remove('on','hit');
   F = dailyFortune();
   $('againBtn').style.display = '';
