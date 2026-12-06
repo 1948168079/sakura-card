@@ -55,7 +55,8 @@ header{position:sticky;top:0;z-index:60;backdrop-filter:blur(16px);
 
 main{position:relative;z-index:1;max-width:1180px;margin:0 auto;padding:0 20px 90px}
 .act{display:none}
-#boardStatus,#camBtn[hidden]{display:none}
+#boardStatus,#camBtn[hidden],#cameraNotice[hidden]{display:none}
+#cameraNotice{margin:8px 0 14px;color:var(--gold-2);font-size:12px;line-height:1.6}
 #backBtn{text-decoration:none}
 .boot-draw #backBtn{display:flex!important}
 .boot-draw #act-hero,.boot-draw #act-board .stage{display:none}
@@ -498,6 +499,7 @@ body::before{animation:starlight 8s ease-in-out infinite alternate}
         </div>
       </div>
 
+      <p id="cameraNotice" role="status" hidden></p>
       <p id="drawProgress" class="draw-progress" role="status"></p>
       <div class="board" id="board"></div>
 
@@ -1273,22 +1275,27 @@ let visionLoading = null;
 let charge=0, coolUntil=0;
 let tapState='idle', tapBase=null, tapStart=0, tapCount=0, tapFirst=0, tapPulse=0;
 let palmPrev=null, palmVel=0, palmLastMove=0;
-let aim=null, pinchOpen=false, trackingErrors=0;
+let aim=null, pinchOpen=false, trackingErrors=0, lastInference=0;
 
 async function loadVision(){
   const directory = new URL('.', location.href);
-  const module = await window.loadSakuraVisionModule(new URL('vision_bundle.mjs',directory).href);
+  const [module, model] = await Promise.all([
+    window.loadSakuraVisionModule(new URL('vision_bundle.mjs',directory).href),
+    fetch(new URL('hand_landmarker.task',directory)).then(response => {
+      if(!response.ok) throw new Error('Hand model download failed');
+      return response.arrayBuffer();
+    })
+  ]);
   const fileset = await module.FilesetResolver.forVisionTasks(directory.href.replace(/\/$/,''));
   const mobile = window.matchMedia('(pointer: coarse)').matches;
   let failure;
   for(const delegate of mobile ? ['CPU','GPU'] : ['GPU','CPU']){
     try{
-      handLandmarker = await module.HandLandmarker.createFromOptions(fileset,{
-        baseOptions:{modelAssetPath:new URL('hand_landmarker.task',directory).href,delegate},
+      return await module.HandLandmarker.createFromOptions(fileset,{
+        baseOptions:{modelAssetBuffer:new Uint8Array(model),delegate},
         runningMode:'VIDEO', numHands:1,
         minHandDetectionConfidence:.45, minHandPresenceConfidence:.45, minTrackingConfidence:.4
       });
-      return;
     }catch(error){ failure = error; }
   }
   throw failure;
@@ -1296,26 +1303,50 @@ async function loadVision(){
 
 function prepareVision(){
   if(!visionLoading){
-    visionLoading = loadVision().catch(error => {
-      visionLoading = null;
+    let timer;
+    const deadline = new Promise((resolve,reject) => {
+      timer = setTimeout(() => {
+        const error = new Error('Hand model startup timed out');
+        error.name = 'VisionTimeout';
+        reject(error);
+      }, 28000);
+    });
+    const loading = loadVision().then(model => {
+      if(visionLoading === request) handLandmarker = model;
+      else model.close();
+    });
+    const request = Promise.race([loading,deadline]).then(() => {
+      clearTimeout(timer);
+    }, error => {
+      clearTimeout(timer);
+      if(visionLoading === request) visionLoading = null;
       throw error;
     });
+    visionLoading = request;
   }
   return visionLoading;
 }
 
+function showCameraNotice(message){
+  const notice = $('cameraNotice');
+  notice.textContent = message;
+  notice.hidden = !message;
+}
+
 $('camBtn').onclick = async () => {
   if(!$('act-board').classList.contains('on')) return;
+  showCameraNotice('');
   if(cameraSession){ stopCam(); return; }
   if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
-    toast('这个环境不支持摄像头，请用 Safari 或 Chrome 打开'); return;
+    showCameraNotice('当前浏览环境无法使用摄像头。可用系统浏览器打开，或直接点牌。'); return;
   }
   if(typeof window.loadSakuraVisionModule !== 'function'){
-    toast('当前浏览器不支持手势识别，可以继续点击选牌'); return;
+    showCameraNotice('当前浏览器无法启动手势模块。刷新后可重试，也可以直接点牌。'); return;
   }
   const session = {};
   cameraSession = session;
   $('camTxt').textContent = '等待摄像头授权';
+  showCameraNotice('请在浏览器的摄像头提示中选择允许。');
   try{
     const stream = await navigator.mediaDevices.getUserMedia({
       video:{width:{ideal:640},height:{ideal:480},frameRate:{ideal:30},facingMode:'user'},audio:false
@@ -1331,11 +1362,14 @@ $('camBtn').onclick = async () => {
     camwrap.classList.add('on');
     $('camTxt').textContent = '关闭摄像头';
     $('camState').textContent = handLandmarker ? '正在打开预览' : '正在加载手势模型';
+    showCameraNotice(handLandmarker ? '正在打开摄像头预览…' : '首次开启正在下载手势模型，等待时也可以直接点牌。');
     await Promise.all([video.play(), prepareVision()]);
     if(cameraSession !== session) return;
     camOn = true;
     lastT = -1;
+    lastInference = 0;
     trackingErrors = 0;
+    showCameraNotice('');
     resetHandMotion();
     $('camBtn').classList.add('live');
     $('camTxt').textContent = '手势已开启';
@@ -1347,16 +1381,17 @@ $('camBtn').onclick = async () => {
     stopCam();
     const name = err && err.name;
     if(name === 'NotAllowedError' || name === 'SecurityError'){
-      toast('请在浏览器中允许摄像头权限，或继续点击选牌');
+      showCameraNotice('摄像头权限未开启。请在浏览器的站点设置里允许摄像头，再点「手势选牌」。');
     }else if(name === 'NotFoundError'){
-      toast('没找到摄像头设备，可以继续点击选牌');
+      showCameraNotice('没有找到摄像头，可以继续点击牌面抽牌。');
     }else{
-      toast('手势识别暂时无法启动，可以继续点击选牌');
+      showCameraNotice(name === 'VisionTimeout' ? '手势模型下载或初始化超时。请再点「手势选牌」重试。' : '手势识别启动失败。请重试，或继续点击牌面抽牌。');
     }
   }
 };
 
 function stopCam(){
+  showCameraNotice('');
   cameraSession = null;
   camOn = false;
   cancelAnimationFrame(rafId);
@@ -1378,21 +1413,26 @@ function loop(){
   if(!camOn) return;
   rafId = requestAnimationFrame(loop);
   if(!handLandmarker || video.readyState<2) return;
-  if(video.currentTime===lastT) return;
+  const now = performance.now();
+  if(video.currentTime===lastT || now-lastInference < 48) return;
   lastT = video.currentTime;
+  lastInference = now;
   let res;
   try{
-    res = handLandmarker.detectForVideo(video, performance.now());
+    res = handLandmarker.detectForVideo(video, now);
     trackingErrors = 0;
   }catch(error){
     if(++trackingErrors >= 4){
       stopCam();
-      toast('摄像头已打开，但手势识别无法运行。可以重新开启或继续点击选牌。');
+      if(handLandmarker) handLandmarker.close();
+      handLandmarker = null;
+      visionLoading = null;
+      showCameraNotice('摄像头已打开，但识别无法运行。可以重新开启或直接点击牌面。');
     }
     return;
   }
-  drawOverlay(res);
   stepHand(res);
+  drawOverlay(res);
   ringInertia();
 }
 
@@ -1565,6 +1605,7 @@ function drawOverlay(res){
     overlay.width=Math.round(w*dpr); overlay.height=Math.round(h*dpr);
   }
   const ctx=overlay.getContext('2d');
+  if(!ctx) return;
   ctx.setTransform(dpr,0,0,dpr,0,0);
   ctx.clearRect(0,0,w,h);
   if(!res||!res.landmarks||!res.landmarks.length) return;
