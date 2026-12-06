@@ -1275,43 +1275,93 @@ let visionLoading = null;
 let charge=0, coolUntil=0;
 let tapState='idle', tapBase=null, tapStart=0, tapCount=0, tapFirst=0, tapPulse=0;
 let palmPrev=null, palmVel=0, palmLastMove=0;
-let aim=null, pinchOpen=false, trackingErrors=0, lastInference=0;
+let aim=null, pinchOpen=false, pinchSamples=0, trackingErrors=0, lastInference=0, inferenceInterval=42;
 
-async function loadVision(){
+async function fetchVisionAsset(url, signal, report){
+  const response = await fetch(url, {signal});
+  if(!response.ok) throw new Error('Hand model resource download failed');
+  if(!response.body || !response.body.getReader){
+    const result = await response.arrayBuffer();
+    report(result.byteLength);
+    return result;
+  }
+  const reader = response.body.getReader();
+  const chunks = [];
+  let size = 0;
+  try{
+    for(;;){
+      const part = await reader.read();
+      if(part.done) break;
+      chunks.push(part.value);
+      size += part.value.byteLength;
+      report(size);
+    }
+  }finally{
+    reader.releaseLock();
+  }
+  const data = new Uint8Array(size);
+  let offset = 0;
+  chunks.forEach(chunk => { data.set(chunk, offset); offset += chunk.byteLength; });
+  return data.buffer;
+}
+
+async function loadVision(signal, report){
   const directory = new URL('.', location.href);
-  const [module, model] = await Promise.all([
-    window.loadSakuraVisionModule(new URL('vision_bundle.mjs',directory).href),
-    fetch(new URL('hand_landmarker.task',directory)).then(response => {
-      if(!response.ok) throw new Error('Hand model download failed');
-      return response.arrayBuffer();
-    })
-  ]);
-  const fileset = await module.FilesetResolver.forVisionTasks(directory.href.replace(/\/$/,''));
+  const received = {model:0,wasm:0};
+  let lastUpdate = 0;
+  const meter = name => bytes => {
+    received[name] = bytes;
+    const now = performance.now();
+    if(now-lastUpdate < 200) return;
+    lastUpdate = now;
+    report('正在下载手势资源 · 已接收 ' + ((received.model+received.wasm)/1048576).toFixed(1) + ' MB');
+  };
+  const moduleRequest = window.loadSakuraVisionModule(new URL('vision_bundle.mjs',directory).href);
+  const modelRequest = fetchVisionAsset(new URL('hand_landmarker.task',directory),signal,meter('model'));
+  const runtimeRequest = moduleRequest.then(async module => {
+    const fileset = await module.FilesetResolver.forVisionTasks(directory.href.replace(/\/$/,''));
+    const wasm = await fetchVisionAsset(fileset.wasmBinaryPath,signal,meter('wasm'));
+    return {module,fileset,wasm};
+  });
+  const [model,{module,fileset,wasm}] = await Promise.all([modelRequest,runtimeRequest]);
+  report('下载完成，正在初始化手势识别…');
+  const wasmUrl = URL.createObjectURL(new Blob([wasm],{type:'application/wasm'}));
   const mobile = window.matchMedia('(pointer: coarse)').matches;
   let failure;
-  for(const delegate of mobile ? ['CPU','GPU'] : ['GPU','CPU']){
-    try{
-      return await module.HandLandmarker.createFromOptions(fileset,{
-        baseOptions:{modelAssetBuffer:new Uint8Array(model),delegate},
-        runningMode:'VIDEO', numHands:1,
-        minHandDetectionConfidence:.45, minHandPresenceConfidence:.45, minTrackingConfidence:.4
-      });
-    }catch(error){ failure = error; }
+  try{
+    for(const delegate of mobile ? ['CPU','GPU'] : ['GPU','CPU']){
+      if(signal.aborted) throw new Error('Model setup cancelled');
+      try{
+        return await module.HandLandmarker.createFromOptions({...fileset,wasmBinaryPath:wasmUrl},{
+          baseOptions:{modelAssetBuffer:new Uint8Array(model),delegate},
+          runningMode:'VIDEO',numHands:1,
+          minHandDetectionConfidence:.36,minHandPresenceConfidence:.38,minTrackingConfidence:.35
+        });
+      }catch(error){ failure = error; }
+    }
+    throw failure;
+  }finally{
+    URL.revokeObjectURL(wasmUrl);
   }
-  throw failure;
 }
 
 function prepareVision(){
   if(!visionLoading){
+    const controller = new AbortController();
     let timer;
     const deadline = new Promise((resolve,reject) => {
       timer = setTimeout(() => {
         const error = new Error('Hand model startup timed out');
         error.name = 'VisionTimeout';
         reject(error);
-      }, 28000);
+        controller.abort();
+      }, 45000);
     });
-    const loading = loadVision().then(model => {
+    const loading = loadVision(controller.signal,message => {
+      if(visionLoading === request && cameraSession && !camOn && video.srcObject){
+        showCameraNotice(message);
+      }
+    }).then(model => {
       if(visionLoading === request) handLandmarker = model;
       else model.close();
     });
@@ -1319,6 +1369,7 @@ function prepareVision(){
       clearTimeout(timer);
     }, error => {
       clearTimeout(timer);
+      controller.abort();
       if(visionLoading === request) visionLoading = null;
       throw error;
     });
@@ -1368,6 +1419,7 @@ $('camBtn').onclick = async () => {
     camOn = true;
     lastT = -1;
     lastInference = 0;
+    inferenceInterval = 42;
     trackingErrors = 0;
     showCameraNotice('');
     resetHandMotion();
@@ -1414,12 +1466,13 @@ function loop(){
   rafId = requestAnimationFrame(loop);
   if(!handLandmarker || video.readyState<2) return;
   const now = performance.now();
-  if(video.currentTime===lastT || now-lastInference < 48) return;
+  if(video.currentTime===lastT || now-lastInference < inferenceInterval) return;
   lastT = video.currentTime;
   lastInference = now;
   let res;
   try{
     res = handLandmarker.detectForVideo(video, now);
+    inferenceInterval = Math.max(38, Math.min(90, (performance.now()-now)*1.4));
     trackingErrors = 0;
   }catch(error){
     if(++trackingErrors >= 4){
@@ -1444,6 +1497,7 @@ function resetHandMotion(){
   tapCount = 0;
   tapPulse = 0;
   pinchOpen = false;
+  pinchSamples = 0;
   charge = 0;
   aim = null;
 }
@@ -1455,15 +1509,19 @@ function handDistance(a,b){
 
 function detectPinch(lm, handSize){
   const gap = handDistance(lm[4],lm[8]) / handSize;
-  if(gap > .52){
+  if(gap >= .47){
     pinchOpen = true;
+    pinchSamples = 0;
     return false;
   }
-  if(gap < .30 && pinchOpen){
-    pinchOpen = false;
-    return true;
+  if(gap > .35 || !pinchOpen){
+    pinchSamples = 0;
+    return false;
   }
-  return false;
+  if(gap > .22 && ++pinchSamples < 2) return false;
+  pinchOpen = false;
+  pinchSamples = 0;
+  return true;
 }
 
 function detectTap(y, now){
@@ -1511,7 +1569,7 @@ function stepHand(res){
       setHover(null);
       if(aim) clearCharge();
       resetHandMotion();
-      $('camState').textContent = '请让整只手进入预览画面';
+      $('camState').textContent = '请在光线充足处把整只手放入画面';
     }
     return;
   }
